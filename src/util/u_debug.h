@@ -408,7 +408,8 @@ debug_get_option_ ## suffix (void) \
 static inline bool
 __normal_user(void)
 {
-#if defined(_WIN32)
+#if defined(_WIN32) || DETECT_OS_VALI
+   /* Vali has no set-user-ID programs, so there is nothing to compare. */
    return true;
 #else
    return geteuid() == getuid() && getegid() == getgid();

@@ -45,6 +45,11 @@
 #include "util/detect_os.h"
 #include "util/macros.h" // PRINTFLIKE
 
+#if DETECT_OS_VALI
+/* The Vali string.h does not pull in strcasecmp and strncasecmp. */
+#include <strings.h>
+#endif
+
 
 #ifdef __cplusplus
 extern "C" {

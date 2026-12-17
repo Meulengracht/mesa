@@ -48,9 +48,25 @@
 #  include <errno.h>
 #elif DETECT_OS_WINDOWS
 #  include <windows.h>
+#elif DETECT_OS_VALI
+#  include "c11/threads.h" /* thrd_sleep, thrd_yield */
 #else
 #  error Unsupported OS
 #endif
+
+/*
+ * Give up the CPU while polling a variable. Vali has no sched_yield, so it
+ * uses the C11 call. Other systems without POSIX keep spinning as before.
+ */
+static inline void
+os_time_yield(void)
+{
+#if DETECT_OS_POSIX_LITE
+   sched_yield();
+#elif DETECT_OS_VALI
+   thrd_yield();
+#endif
+}
 
 
 int64_t
@@ -95,6 +111,12 @@ os_time_sleep(int64_t usecs)
    if (dwMilliseconds) {
       Sleep(dwMilliseconds);
    }
+#elif DETECT_OS_VALI
+   struct timespec time;
+   time.tv_sec = usecs / 1000000;
+   time.tv_nsec = (usecs % 1000000) * 1000;
+   /* A Vali sleep is never cut short, so there is no remainder to retry. */
+   thrd_sleep(&time, NULL);
 #else
 #  error Unsupported OS
 #endif
@@ -131,9 +153,7 @@ os_wait_until_zero(volatile int *var, uint64_t timeout)
 
    if (timeout == OS_TIMEOUT_INFINITE) {
       while (p_atomic_read(var)) {
-#if DETECT_OS_POSIX_LITE
-         sched_yield();
-#endif
+         os_time_yield();
       }
       return true;
    }
@@ -145,9 +165,7 @@ os_wait_until_zero(volatile int *var, uint64_t timeout)
          if (os_time_timeout(start_time, end_time, os_time_get_nano()))
             return false;
 
-#if DETECT_OS_POSIX_LITE
-         sched_yield();
-#endif
+         os_time_yield();
       }
       return true;
    }
@@ -167,9 +185,7 @@ os_wait_until_zero_abs_timeout(volatile int *var, int64_t timeout)
       if (os_time_get_nano() >= timeout)
          return false;
 
-#if DETECT_OS_POSIX_LITE
-      sched_yield();
-#endif
+      os_time_yield();
    }
    return true;
 }

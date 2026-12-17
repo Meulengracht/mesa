@@ -44,6 +44,10 @@
 #include <windows.h>
 #endif
 
+#if DETECT_OS_VALI
+#include <os/syslog.h>
+#endif
+
 enum mesa_log_control {
    MESA_LOG_CONTROL_NULL = 1 << 0,
    MESA_LOG_CONTROL_FILE = 1 << 1,
@@ -120,6 +124,11 @@ mesa_log_init_once(void)
       /* pick the default loggers */
 #if DETECT_OS_ANDROID
       mesa_log_control |= MESA_LOG_CONTROL_ANDROID;
+#elif DETECT_OS_VALI
+      /* stderr of a Vali service goes nowhere. The system log reaches the
+       * serial console through syslogd.
+       */
+      mesa_log_control |= MESA_LOG_CONTROL_SYSLOG;
 #else
       mesa_log_control |= MESA_LOG_CONTROL_FILE;
 #endif
@@ -146,6 +155,12 @@ mesa_log_init_once(void)
    if (__normal_user()) {
       FILE *fp = NULL;
 
+#if DETECT_OS_VALI
+      /* Vali has no mkstemps, so only a log file named by the user works. */
+      const char *log_file = os_get_option("MESA_LOG_FILE");
+      if (log_file)
+         fp = fopen(log_file, "w");
+#else
       if (os_get_option("MESA_LOG_FILE_AUTO")) {
          char log_file[512];
          int fd;
@@ -160,6 +175,7 @@ mesa_log_init_once(void)
          if (log_file)
             fp = fopen(log_file, "w");
       }
+#endif
 
       if (fp) {
          mesa_log_file = fp;
@@ -351,6 +367,156 @@ logger_syslog(enum mesa_log_level level,
 
 #endif /* DETECT_OS_POSIX */
 
+#if DETECT_OS_VALI
+
+/*
+ * The "syslog" logger on Vali writes to the Vali system log (OSSysLogWrite).
+ * It is the default logger there. syslogd prints each message of the system
+ * log as one line on the serial console.
+ *
+ * The system log keeps at most OSKERNELLOG_MESSAGE_MAX (255) bytes of a
+ * message and drops the rest. A Mesa message that does not fit is therefore
+ * split into several messages, so the end of a long message, which often
+ * holds the reason for a failure, is not lost. A line break inside a Mesa
+ * message also starts a new message.
+ *
+ * A message that fits is written as "<tag>: <text>". The parts of a split
+ * message are written as "<tag> (<part>/<parts>): <text>". One Mesa message
+ * gives at most VALI_LOG_MAX_PARTS parts. Every byte costs time on the
+ * serial console (about 0.09 ms on a Raspberry Pi 4), so a message that
+ * needs more parts is cut after the last part, and that part ends with the
+ * number of bytes that were left out.
+ */
+
+/* Most parts that one Mesa message is split into. One digit each, so the
+ * prefix " (n/m): " of a part is always 8 bytes long.
+ */
+#define VALI_LOG_MAX_PARTS 8
+#define VALI_LOG_PART_PREFIX_BYTES 8
+
+/* A tag longer than this is cut, so the text keeps most of each message. */
+#define VALI_LOG_TAG_MAX_BYTES 32
+
+/* Room kept at the end of the last part of a cut message for the note
+ * " [cut, <n> more bytes]".
+ */
+#define VALI_LOG_CUT_NOTE_BYTES 40
+
+static inline enum OSSysLogLevel
+level_to_vali(enum mesa_log_level l)
+{
+   switch (l) {
+   case MESA_LOG_ERROR: return OSSYSLOGLEVEL_ERROR;
+   case MESA_LOG_WARN: return OSSYSLOGLEVEL_WARNING;
+   case MESA_LOG_INFO: return OSSYSLOGLEVEL_TRACE;
+   case MESA_LOG_DEBUG: return OSSYSLOGLEVEL_DEBUG;
+   case MESA_NUM_LOG_LEVELS:
+      break;
+   }
+
+   UNREACHABLE("bad mesa_log_level");
+}
+
+/*
+ * Finds the next part of a message, starting at *pos. A part ends at a line
+ * break or after width bytes, whichever comes first, and never inside a
+ * UTF-8 character. Line breaks before the part are skipped, so empty lines
+ * give no part. Moves *pos to the end of the part and returns its length,
+ * which is 0 at the end of the message.
+ */
+static size_t
+vali_log_next_part(const char *msg, size_t *pos, size_t width)
+{
+   size_t start;
+   size_t length;
+
+   while (msg[*pos] == '\n')
+      (*pos)++;
+
+   start = *pos;
+   length = strcspn(msg + start, "\n");
+   if (length > width) {
+      length = width;
+
+      /* Bytes 10xxxxxx continue a UTF-8 character. Move the end back to
+       * the first byte of that character. Text that is not UTF-8 is cut at
+       * the width.
+       */
+      while (length > 0 && ((unsigned char)msg[start + length] & 0xC0) == 0x80)
+         length--;
+      if (length == 0)
+         length = width;
+   }
+
+   *pos = start + length;
+   return length;
+}
+
+/* Counts the parts of a message with at most width bytes of text each. */
+static unsigned
+vali_log_count_parts(const char *msg, size_t width)
+{
+   unsigned parts = 0;
+   size_t pos = 0;
+
+   while (vali_log_next_part(msg, &pos, width) > 0)
+      parts++;
+   return parts;
+}
+
+static void
+logger_syslog(enum mesa_log_level level,
+              const char *tag,
+              const char *format,
+              va_list va)
+{
+   char local_msg[1024];
+   char *msg = logger_vasnprintf(local_msg, sizeof(local_msg), 0, level, tag,
+         format, va);
+   enum OSSysLogLevel vali_level = level_to_vali(level);
+   int tag_length = (int)strnlen(tag, VALI_LOG_TAG_MAX_BYTES);
+   size_t single_width = OSKERNELLOG_MESSAGE_MAX - tag_length - 2;
+   size_t part_width = OSKERNELLOG_MESSAGE_MAX - tag_length -
+                       VALI_LOG_PART_PREFIX_BYTES;
+   unsigned parts;
+   unsigned shown;
+   size_t pos = 0;
+   size_t length;
+
+   /* A message that fits one entry of the system log, the usual case. An
+    * empty message still gives one line with the tag.
+    */
+   if (vali_log_count_parts(msg, single_width) <= 1) {
+      length = vali_log_next_part(msg, &pos, single_width);
+      OSSysLogWrite(vali_level, "%.*s: %.*s", tag_length, tag, (int)length,
+                    msg + pos - length);
+      goto done;
+   }
+
+   parts = vali_log_count_parts(msg, part_width);
+   shown = MIN2(parts, VALI_LOG_MAX_PARTS);
+   for (unsigned part = 1; part <= shown; part++) {
+      bool cut = part == VALI_LOG_MAX_PARTS && parts > VALI_LOG_MAX_PARTS;
+      size_t width = cut ? part_width - VALI_LOG_CUT_NOTE_BYTES : part_width;
+
+      length = vali_log_next_part(msg, &pos, width);
+      if (cut) {
+         OSSysLogWrite(vali_level, "%.*s (%u/%u): %.*s [cut, %u more bytes]",
+                       tag_length, tag, part, shown, (int)length,
+                       msg + pos - length, (unsigned)strlen(msg + pos));
+      } else {
+         OSSysLogWrite(vali_level, "%.*s (%u/%u): %.*s", tag_length, tag,
+                       part, shown, (int)length, msg + pos - length);
+      }
+   }
+
+done:
+   if (msg != local_msg)
+      free(msg);
+}
+
+#endif /* DETECT_OS_VALI */
+
 #if DETECT_OS_ANDROID
 
 static inline android_LogPriority
@@ -452,7 +618,7 @@ mesa_log_v(enum mesa_log_level level, const char *tag, const char *format,
                   va_list va);
    } loggers[] = {
       { MESA_LOG_CONTROL_FILE, logger_file },
-#if DETECT_OS_POSIX
+#if DETECT_OS_POSIX || DETECT_OS_VALI
       { MESA_LOG_CONTROL_SYSLOG, logger_syslog },
 #endif
 #if DETECT_OS_ANDROID

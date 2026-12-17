@@ -42,6 +42,8 @@ struct u_cnd_monotonic
 {
 #ifdef _WIN32
    void *Ptr;
+#elif defined(__VALI__)
+   cnd_t cond;
 #else
    pthread_cond_t cond;
 #endif

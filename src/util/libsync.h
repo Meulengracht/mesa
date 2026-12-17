@@ -30,12 +30,10 @@
 
 #include <assert.h>
 #include <errno.h>
-#include <poll.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/types.h>
-#include <sys/ioctl.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <time.h>
@@ -43,11 +41,52 @@
 #include "util/detect_os.h"
 #include "util/os_file.h"
 
+#if !DETECT_OS_VALI
+#include <poll.h>
+#include <sys/ioctl.h>
+#endif
+
 #if defined(__cplusplus)
 extern "C" {
 #endif
 
-#if DETECT_OS_ANDROID
+#if DETECT_OS_VALI
+/* Vali has no sync files in the kernel, and no poll or ioctl. The V3D driver
+ * keeps its sync files in the Vali device layer, behind the v3d_sync_file_*
+ * helpers in v3d_util.h, and those handles are not file handles.
+ *
+ * These functions stand in for the kernel sync file calls in the EGL and DRI
+ * code that includes this header. They are only reached when that code gets
+ * a fence handle. It gets none on Vali: the V3D screen does not report native
+ * fence support there, so EGL_ANDROID_native_fence_sync is not offered. If a
+ * handle comes in anyway, they fail and leave the handle alone.
+ */
+static inline bool
+sync_valid_fd(int fd)
+{
+	(void)fd;
+	return false;
+}
+
+static inline int
+sync_wait(int fd, int timeout)
+{
+	(void)fd;
+	(void)timeout;
+	errno = ENOSYS;
+	return -1;
+}
+
+static inline int
+sync_merge(const char *name, int fd1, int fd2)
+{
+	(void)name;
+	(void)fd1;
+	(void)fd2;
+	errno = ENOSYS;
+	return -1;
+}
+#elif DETECT_OS_ANDROID
 /* On Android, rely on the system's libsync instead of rolling our own
  * sync_wait() and sync_merge().  This gives us compatibility with pre-4.7
  * Android kernels.

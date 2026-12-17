@@ -91,6 +91,14 @@
 #define DETECT_OS_POSIX 1
 #endif
 
+/*
+ * Vali is not a POSIX system. It has C11 threads and its own OS library, so
+ * DETECT_OS_POSIX stays unset and each user must handle Vali explicitly.
+ */
+#if defined(__VALI__)
+#define DETECT_OS_VALI 1
+#endif
+
 
 /*
  * Make sure DETECT_OS_* are always defined, so that they can be used with #if
@@ -145,6 +153,9 @@
 #endif
 #ifndef DETECT_OS_MANAGARM
 #define DETECT_OS_MANAGARM 0
+#endif
+#ifndef DETECT_OS_VALI
+#define DETECT_OS_VALI 0
 #endif
 
 #endif /* DETECT_OS_H */

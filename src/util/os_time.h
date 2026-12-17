@@ -67,7 +67,8 @@ os_time_get(void)
 static inline struct tm *
 os_localtime(const time_t *timer, struct tm *buf)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__VALI__)
+   /* Vali declares localtime_s with the same argument order as Windows. */
    return localtime_s(buf, timer) ? NULL : buf;
 #else
    return localtime_r(timer, buf);

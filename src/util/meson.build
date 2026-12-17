@@ -26,7 +26,6 @@ files_mesa_util = files(
   'build_id.c',
   'build_id.h',
   'cache_ops.h',
-  'cnd_monotonic.c',
   'cnd_monotonic.h',
   'compiler.h',
   'compress.c',
@@ -91,7 +90,6 @@ files_mesa_util = files(
   'u_process.h',
   'u_qsort.cpp',
   'u_qsort.h',
-  'rwlock.c',
   'rwlock.h',
   'ralloc.c',
   'ralloc.h',
@@ -183,6 +181,13 @@ files_mesa_util = files(
   'mesa_cache_db_multipart.c',
   'mesa_cache_db_multipart.h',
 )
+
+if host_machine.system() == 'vali'
+  # Vali has no pthreads. These files use its C11 threads instead.
+  files_mesa_util += files('cnd_monotonic_vali.c', 'rwlock_vali.c')
+else
+  files_mesa_util += files('cnd_monotonic.c', 'rwlock.c')
+endif
 
 libmesa_util_links = []
 

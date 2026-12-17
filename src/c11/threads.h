@@ -43,6 +43,8 @@
 #elif defined(HAVE_PTHREAD)
 #  include <pthread.h>
 #  include <unistd.h> /* close, _exit */
+#elif defined(__VALI__) && defined(HAVE_THRD_CREATE)
+/* Vali has no pthreads. Its C library provides <threads.h> directly. */
 #else
 #  error Not supported on this platform.
 #endif

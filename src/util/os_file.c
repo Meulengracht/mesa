@@ -55,6 +55,16 @@ os_dupfd_cloexec(int fd)
     */
    return dup(fd);
 }
+#elif DETECT_OS_VALI
+int
+os_dupfd_cloexec(int fd)
+{
+   /*
+    * A Vali process only passes on the files it names when it starts a
+    * child. A plain duplicate is never inherited by accident.
+    */
+   return dup(fd);
+}
 #else
 int
 os_dupfd_cloexec(int fd)
@@ -149,9 +159,16 @@ os_read_file(const char *filename, size_t *size)
    /* Pre-allocate a buffer at least the size of the file if we can read
     * that information.
     */
+#if DETECT_OS_VALI
+   /* The Vali C library declares fstat but has no implementation of it. */
+   OSFileDescriptor_t info;
+   if (GetFileInformationFromFd(fd, &info) == OS_EOK)
+      len += (size_t)info.Size.QuadPart;
+#else
    struct stat stat;
    if (fstat(fd, &stat) == 0)
       len += stat.st_size;
+#endif
 
    char *buf = malloc(len);
    if (!buf) {

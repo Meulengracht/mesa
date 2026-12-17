@@ -4,9 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "detect_os.h"
+
+/*
+ * The cache database is not built on Vali, see mesa_cache_db.c. This file is
+ * empty there. Only the shader cache uses it, and that is switched off.
+ */
+#if !DETECT_OS_VALI
+
 #include <sys/stat.h>
 
-#include "detect_os.h"
 #include "string.h"
 #include "mesa_cache_db_multipart.h"
 #include "u_debug.h"
@@ -216,3 +223,5 @@ mesa_cache_db_multipart_entry_remove(struct mesa_cache_db_multipart *db,
       mesa_cache_db_entry_remove(db->parts[i], cache_key_160bit);
    }
 }
+
+#endif /* !DETECT_OS_VALI */

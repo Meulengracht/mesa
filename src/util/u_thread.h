@@ -50,6 +50,15 @@
  * but not with __thread
  */
 #define __THREAD_INITIAL_EXEC __thread
+#elif DETECT_OS_VALI
+/* Vali: with thread_local, each C++ file that uses an extern variable such
+ * as _mesa_glapi_tls_Context gets a weak reference to its TLS init routine.
+ * Vali objects are COFF, where each such reference becomes a weak definition
+ * of the same name, and lld refuses the duplicates when it links two of these
+ * files into one image. __thread declares the same variable without the init
+ * routine. The variables have no constructors, so nothing is lost.
+ */
+#define __THREAD_INITIAL_EXEC __thread
 #elif defined(__GLIBC__)
 #define __THREAD_INITIAL_EXEC thread_local __attribute__((tls_model("initial-exec")))
 #define REALLY_INITIAL_EXEC

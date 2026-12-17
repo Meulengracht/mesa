@@ -32,7 +32,56 @@
 
 #ifdef _TIMESPEC_GET_NEED_IMPL
 
-#if defined(_WIN32) && !defined(HAVE_PTHREAD)
+#if defined(__VALI__)
+
+/*
+ * The Vali C library has timespec_get, but it numbers its time bases
+ * differently and has no TIME_ACTIVE or TIME_MONOTONIC_RAW. c11/time.h has
+ * replaced the TIME_* macros with the C23 values by now, so the Vali values
+ * are repeated here. They must match time.h in the Vali C library.
+ */
+#define VALI_TIME_UTC       1
+#define VALI_TIME_MONOTONIC 3
+#define VALI_TIME_PROCESS   4
+#define VALI_TIME_THREAD    5
+
+/* Call the C library function below, not this wrapper. */
+#undef timespec_get
+
+int
+c23_timespec_get(struct timespec *ts, int base)
+{
+    int vali_base;
+
+    if (!ts)
+        return 0;
+
+    switch (base)
+    {
+    case TIME_UTC:
+        vali_base = VALI_TIME_UTC;
+        break;
+    case TIME_MONOTONIC:
+    case TIME_MONOTONIC_RAW:
+        /* Vali has one monotonic clock. It counts from boot and is not adjusted. */
+        vali_base = VALI_TIME_MONOTONIC;
+        break;
+    case TIME_ACTIVE:
+        vali_base = VALI_TIME_PROCESS;
+        break;
+    case TIME_THREAD_ACTIVE:
+        vali_base = VALI_TIME_THREAD;
+        break;
+    default:
+        return 0;
+    }
+
+    if (timespec_get(ts, vali_base) != vali_base)
+        return 0;
+    return base;
+}
+
+#elif defined(_WIN32) && !defined(HAVE_PTHREAD)
 
 #include "c11/threads.h"
 #include <windows.h>

@@ -56,6 +56,20 @@ typedef uint8_t cache_key[CACHE_KEY_SIZE];
 #define CACHE_ITEM_TYPE_UNKNOWN  0x0
 #define CACHE_ITEM_TYPE_GLSL     0x1
 
+/*
+ * The size arguments must have the type of EGLsizeiANDROID, which is
+ * khronos_ssize_t. That is long on LP64 and on 32-bit systems. 64-bit Vali is
+ * LLP64: long is 32 bits there and khrplatform.h uses long long.
+ */
+#if defined(__VALI64__)
+typedef void
+(*disk_cache_put_cb) (const void *key, signed long long keySize,
+                      const void *value, signed long long valueSize);
+
+typedef signed long long
+(*disk_cache_get_cb) (const void *key, signed long long keySize,
+                      void *value, signed long long valueSize);
+#else
 typedef void
 (*disk_cache_put_cb) (const void *key, signed long keySize,
                       const void *value, signed long valueSize);
@@ -63,6 +77,7 @@ typedef void
 typedef signed long
 (*disk_cache_get_cb) (const void *key, signed long keySize,
                       void *value, signed long valueSize);
+#endif
 
 struct cache_item_metadata {
    /**

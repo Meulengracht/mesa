@@ -39,6 +39,20 @@
 #include "c11/time.h"
 #include "macros.h"
 
+#if defined(__VALI__)
+/*
+ * The Vali C library declares timespec_add and timespec_sub in time.h with
+ * the result as the last argument. The helpers below take the result first.
+ * Give the Mesa helpers their own names so both can exist in one file.
+ * time.h and threads.h are included first. Both use the C library functions,
+ * and they must see the original names.
+ */
+#include <time.h>
+#include <threads.h>
+#define timespec_add util_timespec_add
+#define timespec_sub util_timespec_sub
+#endif
+
 #define NSEC_PER_SEC 1000000000
 
 /**

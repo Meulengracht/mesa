@@ -30,6 +30,8 @@
 
 #if defined(HAVE_PTHREAD)
 #include <pthread.h>
+#elif defined(__VALI__)
+#include "c11/threads.h"
 #endif
 
 #ifdef __cplusplus
@@ -42,6 +44,9 @@ struct u_rwlock
    struct {
       void *Ptr;
    } rwlock;
+#elif defined(__VALI__)
+   /* Vali has no shared lock. Readers take the same mutex as writers. */
+   mtx_t rwlock;
 #else
    pthread_rwlock_t rwlock;
 #endif

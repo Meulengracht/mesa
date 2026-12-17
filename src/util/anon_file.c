@@ -31,7 +31,14 @@
 #include "anon_file.h"
 #include "detect_os.h"
 
-#ifndef _WIN32
+#if DETECT_OS_VALI
+
+/*
+ * Vali has no anonymous files. Shared buffers there are SHM regions, which
+ * the Vali winsys creates itself. This file is empty on Vali.
+ */
+
+#elif !defined(_WIN32)
 
 #include <unistd.h>
 #include <fcntl.h>

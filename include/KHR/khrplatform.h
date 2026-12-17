@@ -260,7 +260,13 @@ typedef signed   long  int     khronos_intptr_t;
 typedef unsigned long  int     khronos_uintptr_t;
 #endif
 
-#if defined(_WIN64)
+/*
+ * Vali: 64-bit Vali is LLP64 as well, and the compiler defines __VALI64__
+ * there. khronos_intptr_t above already uses intptr_t on it, because pointers
+ * are wider than long (KHRONOS_USE_INTPTR_T). These two need long long, as on
+ * Win64. 32-bit Vali keeps long.
+ */
+#if defined(_WIN64) || defined(__VALI64__)
 typedef signed   long long int khronos_ssize_t;
 typedef unsigned long long int khronos_usize_t;
 #else

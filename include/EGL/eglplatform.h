@@ -145,6 +145,16 @@ typedef void              *EGLNativeDisplayType;
 typedef khronos_uintptr_t  EGLNativePixmapType;
 typedef khronos_uintptr_t  EGLNativeWindowType;
 
+#elif defined(__VALI__)
+
+/* Vali has no native window system for EGL yet. These are the same types as
+ * for __unix__. khronos_uintptr_t holds a pointer on 64-bit Vali too, see
+ * khrplatform.h.
+ */
+typedef void              *EGLNativeDisplayType;
+typedef khronos_uintptr_t  EGLNativePixmapType;
+typedef khronos_uintptr_t  EGLNativeWindowType;
+
 #else
 #error "Platform not recognized"
 #endif
