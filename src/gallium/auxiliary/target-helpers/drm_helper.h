@@ -2,6 +2,7 @@
 #define DRM_HELPER_H
 
 #include <stdio.h>
+#include "util/detect_os.h"
 #include "target-helpers/inline_debug_helper.h"
 #include "target-helpers/drm_helper_public.h"
 #include "frontend/drm_driver.h"
@@ -297,14 +298,27 @@ DRM_DRIVER_DESCRIPTOR_STUB(vc4)
 #endif
 
 #ifdef GALLIUM_V3D
+#if DETECT_OS_VALI
+#include "v3d/vali/v3d_vali_public.h"
+#else
 #include "v3d/drm/v3d_drm_public.h"
+#endif
 
 static struct pipe_screen *
 pipe_v3d_create_screen(int fd, const struct pipe_screen_config *config)
 {
    struct pipe_screen *screen;
 
+#if DETECT_OS_VALI
+   /* Vali has no DRM device files. The Vali pipe loader (pipe_loader_vali.c)
+    * passes fd -1, and the winsys opens its own session with the graphics
+    * service.
+    */
+   (void)fd;
+   screen = v3d_vali_screen_create(config);
+#else
    screen = v3d_drm_screen_create(fd, config);
+#endif
    return screen ? debug_screen_wrap(screen) : NULL;
 }
 

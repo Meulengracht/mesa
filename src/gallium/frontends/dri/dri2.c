@@ -1712,6 +1712,13 @@ dri2_init_screen(struct dri_screen *screen, bool driver_name_is_inferred)
 #ifdef HAVE_LIBDRM
    if (pipe_loader_drm_probe_fd(&screen->dev, screen->fd, false))
       pscreen = pipe_loader_create_screen(screen->dev, driver_name_is_inferred);
+#elif DETECT_OS_VALI
+   /* Vali has no device file to probe, screen->fd is -1. Buffers cannot be
+    * shared with other processes yet.
+    */
+   screen->can_share_buffer = false;
+   if (pipe_loader_vali_probe(&screen->dev))
+      pscreen = pipe_loader_create_screen(screen->dev, driver_name_is_inferred);
 #endif
 
    return pscreen;

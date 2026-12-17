@@ -204,25 +204,40 @@ if egl_native_platform != ''
   c_args_for_egl += '-D_EGL_NATIVE_PLATFORM=_EGL_PLATFORM_@0@'.format(egl_native_platform.to_upper())
 endif
 
-libegl = shared_library(
-  egl_lib_name,
-  files_egl,
-  c_args : [
+# The arguments shared by the static Vali library and the shared library.
+libegl_kwargs = {
+  'c_args' : [
     c_args_for_egl,
   ],
-  cpp_args : [cpp_args_for_egl],
-  gnu_symbol_visibility : 'hidden',
-  include_directories : incs_for_egl,
-  link_with : [link_for_egl],
-  link_args : [ld_args_bsymbolic, ld_args_gc_sections, link_args_for_egl],
-  link_depends : [link_deps_for_egl],
-  dependencies : [deps_for_egl, dep_dl, dep_libdrm, dep_clock, dep_thread, idep_mesautil],
-  install : true,
-  version : egl_lib_version,
-  soversion : egl_lib_soversion,
-  name_prefix : host_machine.system() == 'windows' ? 'lib' : [],  # always use lib, but avoid warnings on !windows
-  vs_module_defs : egl_def
-)
+  'cpp_args' : [cpp_args_for_egl],
+  'gnu_symbol_visibility' : 'hidden',
+  'include_directories' : incs_for_egl,
+  'link_with' : [link_for_egl],
+  'dependencies' : [deps_for_egl, dep_dl, dep_libdrm, dep_clock, dep_thread, idep_mesautil],
+}
+
+if host_machine.system() == 'vali'
+  # Meson cannot link Vali DLLs yet. On Vali EGL is a static library, linked
+  # into the program together with GLESv2 and the gallium target.
+  libegl = static_library(
+    egl_lib_name,
+    files_egl,
+    kwargs : libegl_kwargs,
+  )
+else
+  libegl = shared_library(
+    egl_lib_name,
+    files_egl,
+    link_args : [ld_args_bsymbolic, ld_args_gc_sections, link_args_for_egl],
+    link_depends : [link_deps_for_egl],
+    install : true,
+    version : egl_lib_version,
+    soversion : egl_lib_soversion,
+    name_prefix : host_machine.system() == 'windows' ? 'lib' : [],  # always use lib, but avoid warnings on !windows
+    vs_module_defs : egl_def,
+    kwargs : libegl_kwargs,
+  )
+endif
 
 if with_glvnd
   configure_file(

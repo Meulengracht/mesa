@@ -22,26 +22,41 @@ gles2_def = custom_target(
   command : gen_vs_module_defs_normal_command,
 )
 
-libgles2 = shared_library(
-  'GLESv2' + get_option('gles-lib-suffix'),
-  ['libgles2_public.c', es2_glapi_mapi_tmp_h],
-  vs_module_defs : gles2_def,
-  c_args : [
+# The arguments shared by the static Vali library and the shared library.
+libgles2_kwargs = {
+  'c_args' : [
     c_msvc_compat_args,
     _es2_c_args,
     gcc_lto_quirk,
   ],
-  gnu_symbol_visibility : 'hidden',
-  link_args : [ld_args_gc_sections],
-  include_directories : [inc_mesa, inc_src, inc_include],
-  link_with : shared_glapi_lib,
-  dependencies : [dep_thread, dep_libdrm, dep_m, dep_dl, idep_mesautilc11],
-  soversion : host_machine.system() == 'windows' ? '' : '2',
-  version : '2.0.0',
-  darwin_versions : '3.0.0',
-  name_prefix : host_machine.system() == 'windows' ? 'lib' : [],  # always use lib, but avoid warnings on !windows
-  install : true,
-)
+  'gnu_symbol_visibility' : 'hidden',
+  'include_directories' : [inc_mesa, inc_src, inc_include],
+  'link_with' : shared_glapi_lib,
+  'dependencies' : [dep_thread, dep_libdrm, dep_m, dep_dl, idep_mesautilc11],
+}
+
+if host_machine.system() == 'vali'
+  # Meson cannot link Vali DLLs yet. On Vali GLESv2 is a static library,
+  # linked into the program together with EGL and the gallium target.
+  libgles2 = static_library(
+    'GLESv2' + get_option('gles-lib-suffix'),
+    ['libgles2_public.c', es2_glapi_mapi_tmp_h],
+    kwargs : libgles2_kwargs,
+  )
+else
+  libgles2 = shared_library(
+    'GLESv2' + get_option('gles-lib-suffix'),
+    ['libgles2_public.c', es2_glapi_mapi_tmp_h],
+    vs_module_defs : gles2_def,
+    link_args : [ld_args_gc_sections],
+    soversion : host_machine.system() == 'windows' ? '' : '2',
+    version : '2.0.0',
+    darwin_versions : '3.0.0',
+    name_prefix : host_machine.system() == 'windows' ? 'lib' : [],  # always use lib, but avoid warnings on !windows
+    install : true,
+    kwargs : libgles2_kwargs,
+  )
+endif
 
 pkg.generate(
   name : 'glesv2',

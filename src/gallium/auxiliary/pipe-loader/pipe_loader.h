@@ -34,6 +34,7 @@
 #define PIPE_LOADER_H
 
 #include "util/compiler.h"
+#include "util/detect_os.h"
 #include "frontend/drm_driver.h"
 #include "util/xmlconfig.h"
 
@@ -262,6 +263,23 @@ pipe_loader_get_compatible_render_capable_device_fds(int kms_only_fd, unsigned i
  */
 bool
 pipe_loader_drm_probe_fd(struct pipe_loader_device **dev, int fd, bool zink);
+
+#if DETECT_OS_VALI
+/**
+ * Get the V3D device on Vali.
+ *
+ * Vali has no DRM device files, so this takes no file descriptor. The V3D
+ * winsys opens its own session with the graphics service when the screen is
+ * created. The probe itself does not look for the device: it always succeeds
+ * unless it runs out of memory, and pipe_loader_create_screen fails when
+ * there is no V3D device.
+ *
+ * \param dev Receives the new device. Release it with pipe_loader_release.
+ * \return true on success, false when no memory is left.
+ */
+bool
+pipe_loader_vali_probe(struct pipe_loader_device **dev);
+#endif
 
 /**
  * Get the dri options used for the DRM driver of the given name, if any.

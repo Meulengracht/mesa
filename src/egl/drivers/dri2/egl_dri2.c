@@ -69,6 +69,7 @@
 #include "mesa/glapi/glapi/glapi.h"
 #include "pipe/p_screen.h"
 #include "util/bitscan.h"
+#include "util/detect_os.h"
 #include "util/driconf.h"
 #include "util/libsync.h"
 #include "util/os_file.h"
@@ -2823,8 +2824,10 @@ dri2_create_sync(_EGLDisplay *disp, EGLenum type, const EGLAttrib *attrib_list)
    struct dri2_egl_display *dri2_dpy = dri2_egl_display_lock(disp);
    struct dri2_egl_context *dri2_ctx = dri2_egl_context(ctx);
    struct dri2_egl_sync *dri2_sync;
+#if !DETECT_OS_VALI
    EGLint ret;
    pthread_condattr_t attr;
+#endif
 
    dri2_sync = calloc(1, sizeof(struct dri2_egl_sync));
    if (!dri2_sync) {
@@ -2864,6 +2867,15 @@ dri2_create_sync(_EGLDisplay *disp, EGLenum type, const EGLAttrib *attrib_list)
       break;
 
    case EGL_SYNC_REUSABLE_KHR:
+#if DETECT_OS_VALI
+      /* Vali has no pthreads. The condition variable is a C11 one, and its
+       * waits take a TIME_UTC deadline. See dri2_client_wait_sync.
+       */
+      if (cnd_init(&dri2_sync->cond) != thrd_success) {
+         _eglError(EGL_BAD_ACCESS, "eglCreateSyncKHR");
+         goto fail;
+      }
+#else
       /* initialize attr */
       ret = pthread_condattr_init(&attr);
 
@@ -2888,6 +2900,7 @@ dri2_create_sync(_EGLDisplay *disp, EGLenum type, const EGLAttrib *attrib_list)
          _eglError(EGL_BAD_ACCESS, "eglCreateSyncKHR");
          goto fail;
       }
+#endif
 
       /* initial status of reusable sync must be "unsignaled" */
       dri2_sync->base.SyncStatus = EGL_UNSIGNALED_KHR;
@@ -3037,9 +3050,14 @@ dri2_client_wait_sync(_EGLDisplay *disp, _EGLSync *sync, EGLint flags,
             struct timespec current;
             struct timespec expire;
 
+#if DETECT_OS_VALI
+            /* The Vali condition variable waits on a TIME_UTC deadline. */
+            timespec_get(&current, TIME_UTC);
+#else
             /* We override the clock to monotonic when creating the condition
              * variable. */
             clock_gettime(CLOCK_MONOTONIC, &current);
+#endif
 
             /* calculating when to expire */
             expire.tv_nsec = timeout % 1000000000L;

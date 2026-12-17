@@ -58,17 +58,31 @@ libv3d_neon = static_library(
   dependencies : [dep_libdrm, dep_valgrind, idep_nir_headers, idep_mesautil],
 )
 
+files_broadcom_v3d = files(
+  'common/v3d_debug.c', 'common/v3d_device_info.c', 'common/v3d_submit_util.c',
+  'clif/clif_dump.c', 'common/v3d_util.c',
+)
+inc_broadcom_v3d = [inc_include, inc_src, inc_broadcom]
+link_with_broadcom_v3d = [libv3d_neon]
+if host_machine.system() == 'vali'
+  # The device layer that stands in for the DRM ioctls and libdrm on Vali.
+  subdir('vali')
+  files_broadcom_v3d += [files_v3d_vali, files_v3d_vali_generated]
+  inc_broadcom_v3d += inc_v3d_vali
+  link_with_broadcom_v3d += libv3d_vali_graphics_client
+endif
+
 libbroadcom_v3d = static_library(
   'broadcom_v3d',
   [
-    files('common/v3d_debug.c', 'common/v3d_device_info.c', 'common/v3d_submit_util.c', 'clif/clif_dump.c', 'common/v3d_util.c'),
+    files_broadcom_v3d,
     v3d_xml_pack,
   ],
-  include_directories : [inc_include, inc_src, inc_broadcom],
+  include_directories : inc_broadcom_v3d,
   c_args : [no_override_init_args],
   gnu_symbol_visibility : 'hidden',
   link_whole : v3d_libs + per_version_libs,
-  link_with: [libv3d_neon],
+  link_with: link_with_broadcom_v3d,
   build_by_default : false,
   dependencies: [dep_valgrind, dep_thread, idep_mesautil, dep_libdrm],
 )

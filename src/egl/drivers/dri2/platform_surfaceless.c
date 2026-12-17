@@ -30,6 +30,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "pipe/p_screen.h"
+#include "util/detect_os.h"
 #include "util/libdrm.h"
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -220,6 +221,45 @@ static const __DRIextension *kopper_loader_extensions[] = {
    &image_lookup_extension.base, NULL,
 };
 
+#if DETECT_OS_VALI
+/*
+ * Vali has no DRM devices to walk. V3D is the only Vali GPU driver, and its
+ * winsys opens its own session with the graphics service. So the screen is
+ * created without a file descriptor: dri2_init_screen asks the Vali pipe
+ * loader for it. The EGL device is the software device, which is the only
+ * device Vali lists. ForceSoftware does not change this probe. The software
+ * fallback in dri2_initialize_surfaceless only finds a driver when swrast is
+ * built, and the Vali build does not build it.
+ */
+static bool
+surfaceless_probe_device_vali(_EGLDisplay *disp)
+{
+   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+   _EGLDevice *device = _eglFindDevice(-1, true);
+
+   if (_eglHasAttrib(disp, EGL_DEVICE_EXT) && disp->Device != device)
+      return false;
+
+   disp->Device = device;
+   dri2_dpy->fd_render_gpu = -1;
+   dri2_dpy->fd_display_gpu = -1;
+   dri2_dpy->driver_name = strdup("v3d");
+   if (!dri2_dpy->driver_name) {
+      _eglLog(_EGL_WARNING, "DRI2: out of memory for the driver name");
+      return false;
+   }
+
+   dri2_dpy->loader_extensions = image_loader_extensions;
+   if (!dri2_create_screen(disp)) {
+      _eglLog(_EGL_WARNING, "DRI2: failed to create the V3D screen");
+      free(dri2_dpy->driver_name);
+      dri2_dpy->driver_name = NULL;
+      return false;
+   }
+
+   return true;
+}
+#else
 static bool
 surfaceless_probe_device(_EGLDisplay *disp, bool swrast, bool zink)
 {
@@ -338,6 +378,7 @@ surfaceless_probe_device(_EGLDisplay *disp, bool swrast, bool zink)
 
    return true;
 }
+#endif /* DETECT_OS_VALI */
 
 static bool
 surfaceless_probe_device_sw(_EGLDisplay *disp)
@@ -387,8 +428,12 @@ dri2_initialize_surfaceless(_EGLDisplay *disp)
    /* When ForceSoftware is false, we try the HW driver.  When ForceSoftware
     * is true, we try kms_swrast and swrast in order.
     */
+#if DETECT_OS_VALI
+   driver_loaded = surfaceless_probe_device_vali(disp);
+#else
    driver_loaded = surfaceless_probe_device(disp, disp->Options.ForceSoftware,
                                             disp->Options.Zink);
+#endif
    if (!driver_loaded && disp->Options.ForceSoftware) {
       _eglLog(_EGL_DEBUG, "Falling back to surfaceless swrast without DRM.");
       driver_loaded = surfaceless_probe_device_sw(disp);

@@ -37,7 +37,11 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <limits.h>
+#include "util/detect_os.h"
+/* Vali has no sys/param.h. Nothing in this file needs it there. */
+#if !DETECT_OS_VALI
 #include <sys/param.h>
+#endif
 #ifdef MAJOR_IN_MKDEV
 #include <sys/mkdev.h>
 #endif
@@ -95,8 +99,13 @@ loader_open_device(const char *device_name)
 #endif
    {
       fd = open(device_name, O_RDWR);
+      /* Vali has no fcntl and no close-on-exec flag. A Vali child process
+       * only gets the files its parent names when it starts it.
+       */
+#if !DETECT_OS_VALI
       if (fd != -1)
          fcntl(fd, F_SETFD, fcntl(fd, F_GETFD) | FD_CLOEXEC);
+#endif
    }
    if (fd == -1 && errno == EACCES) {
       log_(_LOADER_WARNING, "failed to open %s: %s\n",

@@ -1,0 +1,81 @@
+name: mesa3d
+author: Philip Meulengracht
+email: the_meulengracht@hotmail.com
+version: 26.2.6
+license: LGPL
+homepage: www.mollenos.com
+
+platforms:
+  - name: linux
+    target: vali
+    toolchain: vali/clang-cc=devel
+
+environment:
+  host:
+    packages:
+      - meson
+      - python3
+      - python3-mako
+      - python3-yaml
+      - python3-packaging
+      - python-is-python3
+      - pkg-config
+      - ninja-build
+      - bison
+      - flex
+      - byacc
+  build:
+    ingredients:
+      - name: vali/sdk-cpp
+        channel: devel
+      - name: vali/sdk-c
+        channel: devel
+      - name: vali/zlib
+        channel: devel
+
+recipes:
+  - name: mesa
+    source:
+      type: path
+      path: /
+    toolchain: platform
+    steps:
+    - name: build
+      type: build
+      system: meson
+      meson-cross-file: chef/vali-aarch64.ini
+      arguments:
+        - -Dgallium-drivers=v3d
+        - -Dvulkan-drivers=
+        - -Dplatforms=
+        - -Dglx=disabled
+        - -Degl=enabled
+        - -Dgbm=disabled
+        - -Dllvm=disabled
+        - -Dopengl=false
+        - -Dgles1=disabled
+        - -Dgles2=enabled
+        - -Dglvnd=disabled
+        - -Dexpat=disabled
+        - -Dzstd=disabled
+        - -Dvalgrind=disabled
+        - -Dlibunwind=disabled
+        - -Dshader-cache=disabled
+        - -Dxmlconfig=disabled
+        - -Dvideo-codecs=
+        - -Dbuild-tests=false
+        - -Ddefault_library=static
+
+packs:
+  - name: mesa3d
+    summary: Mesa3D libraries and drivers for Vali
+    description: |
+      Mesa3D is an open-source implementation of the OpenGL, Vulkan, and other graphics APIs.
+      This package provides the necessary libraries and drivers to enable hardware-accelerated
+      graphics on the Vali operating system.
+    type: ingredient
+    ingredient-options:
+      bin-paths: [/bin]
+      include-paths: [/include]
+      lib-paths: [/lib]
+

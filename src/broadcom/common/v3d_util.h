@@ -29,8 +29,12 @@
 #include "compiler/shader_enums.h"
 #include "util/format/u_formats.h"
 
+#include "util/detect_os.h"
+
 #if USE_V3D_SIMULATOR
 #  include "simulator/v3d_simulator.h"
+#elif DETECT_OS_VALI
+#  include "vali/v3d_vali.h"
 #else
 #  include "xf86drm.h"
 #endif
@@ -116,8 +120,226 @@ v3d_ioctl(int fd, unsigned long request, void *arg)
 {
 #if USE_V3D_SIMULATOR
         return v3d_simulator_ioctl(fd, request, arg);
+#elif DETECT_OS_VALI
+        return v3d_vali_ioctl(fd, request, arg);
 #else
         return drmIoctl(fd, request, arg);
 #endif
 }
+
+/*
+ * The rest of the kernel interface of the V3D drivers.
+ *
+ * Drivers call these helpers instead of libdrm, libsync, mmap and close, so
+ * the same driver code runs on DRM and on Vali. On DRM each helper is one
+ * libdrm or libc call. On Vali each helper is one call into the device layer
+ * in vali/v3d_vali.h, where device, sync file and shared buffer handles are
+ * not file handles.
+ *
+ * All helpers return 0 on success and a nonzero value on failure, except
+ * where noted.
+ */
+#if DETECT_OS_VALI
+
+static inline int
+v3d_device_close(int fd)
+{
+        return v3d_vali_device_close(fd);
+}
+
+/* Returns the address of the mapping, or NULL on failure. */
+static inline void *
+v3d_device_mmap(int fd, uint64_t offset, size_t size)
+{
+        return v3d_vali_mmap(fd, offset, size);
+}
+
+static inline int
+v3d_device_munmap(void *address, size_t size)
+{
+        return v3d_vali_munmap(address, size);
+}
+
+/* Waits until the CPU may read and write the buffer through its mapping. It
+ * returns at once when the graphics service sets feature bit 3. See
+ * v3d_vali_buffer_begin_cpu for the rules the caller follows.
+ */
+static inline int
+v3d_device_begin_cpu_access(int fd, uint32_t handle)
+{
+        return v3d_vali_buffer_begin_cpu(fd, handle);
+}
+
+static inline int
+v3d_syncobj_create(int fd, uint32_t flags, uint32_t *handle)
+{
+        return v3d_vali_syncobj_create(fd, flags, handle);
+}
+
+static inline int
+v3d_syncobj_destroy(int fd, uint32_t handle)
+{
+        return v3d_vali_syncobj_destroy(fd, handle);
+}
+
+static inline int
+v3d_syncobj_wait(int fd, uint32_t *handles, unsigned count,
+                 int64_t timeout_nsec, unsigned flags,
+                 uint32_t *first_signaled)
+{
+        return v3d_vali_syncobj_wait(fd, handles, count, timeout_nsec, flags,
+                                     first_signaled);
+}
+
+static inline int
+v3d_syncobj_export_sync_file(int fd, uint32_t handle, int *sync_file)
+{
+        return v3d_vali_syncobj_export_sync_file(fd, handle, sync_file);
+}
+
+static inline int
+v3d_syncobj_import_sync_file(int fd, uint32_t handle, int sync_file)
+{
+        return v3d_vali_syncobj_import_sync_file(fd, handle, sync_file);
+}
+
+static inline int
+v3d_sync_file_close(int sync_file)
+{
+        return v3d_vali_sync_file_close(sync_file);
+}
+
+/* Returns the new sync file, or -1 on failure. */
+static inline int
+v3d_sync_file_dup(int sync_file)
+{
+        return v3d_vali_sync_file_dup(sync_file);
+}
+
+static inline int
+v3d_sync_file_merge(const char *name, int *merged, int sync_file)
+{
+        (void)name;
+        return v3d_vali_sync_file_merge(merged, sync_file);
+}
+
+static inline int
+v3d_shared_buffer_import(int fd, int shared_buffer, uint32_t *handle)
+{
+        return v3d_vali_buffer_import(fd, shared_buffer, handle);
+}
+
+static inline int
+v3d_shared_buffer_export(int fd, uint32_t handle, int *shared_buffer)
+{
+        return v3d_vali_buffer_export(fd, handle, shared_buffer);
+}
+
+#else /* DRM */
+
+#include <fcntl.h> /* O_CLOEXEC and O_RDWR behind DRM_CLOEXEC and DRM_RDWR */
+#include <sys/mman.h>
+#include <unistd.h>
+#include "xf86drm.h"
+#include "util/libsync.h"
+#include "util/os_file.h"
+
+static inline int
+v3d_device_close(int fd)
+{
+        return close(fd);
+}
+
+/* Returns the address of the mapping, or NULL on failure. */
+static inline void *
+v3d_device_mmap(int fd, uint64_t offset, size_t size)
+{
+        void *address = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED,
+                             fd, offset);
+        return address == MAP_FAILED ? NULL : address;
+}
+
+static inline int
+v3d_device_munmap(void *address, size_t size)
+{
+        return munmap(address, size);
+}
+
+/* Nothing to do on DRM. The driver waits for the jobs of a buffer itself
+ * where it must (v3d_bo_map).
+ */
+static inline int
+v3d_device_begin_cpu_access(int fd, uint32_t handle)
+{
+        (void)fd;
+        (void)handle;
+        return 0;
+}
+
+static inline int
+v3d_syncobj_create(int fd, uint32_t flags, uint32_t *handle)
+{
+        return drmSyncobjCreate(fd, flags, handle);
+}
+
+static inline int
+v3d_syncobj_destroy(int fd, uint32_t handle)
+{
+        return drmSyncobjDestroy(fd, handle);
+}
+
+static inline int
+v3d_syncobj_wait(int fd, uint32_t *handles, unsigned count,
+                 int64_t timeout_nsec, unsigned flags,
+                 uint32_t *first_signaled)
+{
+        return drmSyncobjWait(fd, handles, count, timeout_nsec, flags,
+                              first_signaled);
+}
+
+static inline int
+v3d_syncobj_export_sync_file(int fd, uint32_t handle, int *sync_file)
+{
+        return drmSyncobjExportSyncFile(fd, handle, sync_file);
+}
+
+static inline int
+v3d_syncobj_import_sync_file(int fd, uint32_t handle, int sync_file)
+{
+        return drmSyncobjImportSyncFile(fd, handle, sync_file);
+}
+
+static inline int
+v3d_sync_file_close(int sync_file)
+{
+        return close(sync_file);
+}
+
+/* Returns the new sync file, or -1 on failure. */
+static inline int
+v3d_sync_file_dup(int sync_file)
+{
+        return os_dupfd_cloexec(sync_file);
+}
+
+static inline int
+v3d_sync_file_merge(const char *name, int *merged, int sync_file)
+{
+        return sync_accumulate(name, merged, sync_file);
+}
+
+static inline int
+v3d_shared_buffer_import(int fd, int shared_buffer, uint32_t *handle)
+{
+        return drmPrimeFDToHandle(fd, shared_buffer, handle);
+}
+
+static inline int
+v3d_shared_buffer_export(int fd, uint32_t handle, int *shared_buffer)
+{
+        return drmPrimeHandleToFD(fd, handle, DRM_CLOEXEC | DRM_RDWR,
+                                  shared_buffer);
+}
+
+#endif /* DETECT_OS_VALI */
 #endif

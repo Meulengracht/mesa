@@ -205,6 +205,11 @@ static uint32_t
 hash_file_description(const void *key)
 {
    int fd = pointer_to_intptr(key);
+
+#if DETECT_OS_VALI
+   /* A Vali screen is keyed by its device handle, which is not a file. */
+   return (uint32_t)fd;
+#else
    struct stat stat;
 
    // File descriptions can't be hashed, but it should be safe to assume
@@ -213,15 +218,21 @@ hash_file_description(const void *key)
       return ~0; // Make sure fstat failing won't result in a random hash
 
    return stat.st_dev ^ stat.st_ino ^ stat.st_rdev;
+#endif
 }
 
 
 static bool
 equal_file_description(const void *key1, const void *key2)
 {
-   int ret;
    int fd1 = pointer_to_intptr(key1);
    int fd2 = pointer_to_intptr(key2);
+
+#if DETECT_OS_VALI
+   /* Two Vali device handles name the same device only when they are equal. */
+   return fd1 == fd2;
+#else
+   int ret;
    struct stat stat1, stat2;
 
    // If the file descriptors are the same, the file description will be too
@@ -252,6 +263,7 @@ equal_file_description(const void *key1, const void *key2)
    return stat1.st_dev == stat2.st_dev &&
           stat1.st_ino == stat2.st_ino &&
           stat1.st_rdev == stat2.st_rdev;
+#endif
 }
 
 

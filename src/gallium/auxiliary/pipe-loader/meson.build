@@ -17,6 +17,12 @@ if dep_libdrm.found()
   libpipe_loader_links += libloader
 endif
 
+if with_dri_vali
+  # Vali has no libdrm. This backend creates the V3D screen without a device
+  # file.
+  files_pipe_loader += files('pipe_loader_vali.c')
+endif
+
 renderonly_drivers_c_args = []
 if with_gallium_etnaviv
   renderonly_drivers_c_args += '-DGALLIUM_ETNAVIV'

@@ -94,6 +94,20 @@ enum __DRI2throttleReason {
  * *
  * Not used by the X server.
  */
+/*
+ * The size arguments must have the type of EGLsizeiANDROID, which is
+ * khronos_ssize_t. That is long on LP64 and on 32-bit systems. 64-bit Vali is
+ * LLP64: long is 32 bits there and khrplatform.h uses long long.
+ */
+#if defined(__VALI64__)
+typedef void
+(*__DRIblobCacheSet) (const void *key, signed long long keySize,
+                      const void *value, signed long long valueSize);
+
+typedef signed long long
+(*__DRIblobCacheGet) (const void *key, signed long long keySize,
+                      void *value, signed long long valueSize);
+#else
 typedef void
 (*__DRIblobCacheSet) (const void *key, signed long keySize,
                       const void *value, signed long valueSize);
@@ -101,6 +115,7 @@ typedef void
 typedef signed long
 (*__DRIblobCacheGet) (const void *key, signed long keySize,
                       void *value, signed long valueSize);
+#endif
 
 #define __DRI2_FENCE_FLAG_FLUSH_COMMANDS  (1 << 0)
 

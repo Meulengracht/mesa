@@ -131,7 +131,12 @@ else
   driver_kmsro = declare_dependency()
 endif
 if with_gallium_v3d
-  subdir('winsys/v3d/drm')
+  if host_machine.system() == 'vali'
+    # Vali has no DRM. The winsys opens a graphics service session instead.
+    subdir('winsys/v3d/vali')
+  else
+    subdir('winsys/v3d/drm')
+  endif
   subdir('drivers/v3d')
 else
   driver_v3d = declare_dependency()

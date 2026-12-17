@@ -360,8 +360,12 @@ with_vdrm = [
   with_intel_virtio,
 ].contains(true)
 
+# Vali has no KMS or DRM. The DRI frontend and EGL still build there: the V3D
+# screen is created through the Vali pipe loader, see pipe_loader_vali.c.
+with_dri_vali = host_machine.system() == 'vali' and with_gallium_v3d
+
 with_dri = false
-if with_gallium and (system_has_kms_drm or (with_gallium_zink and (freedreno_kmds.contains('kgsl') or host_machine.system() == 'darwin')))
+if with_gallium and (system_has_kms_drm or with_dri_vali or (with_gallium_zink and (freedreno_kmds.contains('kgsl') or host_machine.system() == 'darwin')))
   _glx = get_option('glx')
   _egl = get_option('egl')
   if _glx == 'dri' or _egl.enabled() or (_glx == 'disabled' and _egl.allowed())
@@ -1678,8 +1682,9 @@ endif
 
 with_c11_threads = false
 if cc.has_function('thrd_create', prefix: '#include <threads.h>')
-  if with_platform_android
-    # Current only Android's c11 <threads.h> are verified
+  if with_platform_android or host_machine.system() == 'vali'
+    # Current only Android's c11 <threads.h> are verified. Vali has no other
+    # thread API, so its C library <threads.h> is the only choice there.
     pre_args += '-DHAVE_THRD_CREATE'
     with_c11_threads = true
   endif
@@ -1782,7 +1787,16 @@ if with_any_intel and ['x86', 'x86_64'].contains(host_machine.cpu_family())
 endif
 
 # Determine whether or not the rt library is needed for time functions
-if host_machine.system() == 'windows' or cc.has_function('clock_gettime')
+if host_machine.system() == 'vali'
+  # Vali has no POSIX headers. This directory holds a unistd.h and a fcntl.h
+  # that forward to the Vali C library, so shared Mesa code can keep its
+  # includes.
+  add_project_arguments(
+    '-I' + meson.project_source_root() / 'src/util/vali/include',
+    language : ['c', 'cpp'])
+endif
+
+if ['windows', 'vali'].contains(host_machine.system()) or cc.has_function('clock_gettime')
   dep_clock = null_dep
 else
   dep_clock = cc.find_library('rt')
@@ -1818,10 +1832,11 @@ elif with_shader_cache
   error('Shader Cache requires compression')
 endif
 
-if host_machine.system() == 'windows'
+if ['windows', 'vali'].contains(host_machine.system())
   # For MSVC and MinGW we aren't using pthreads, and dependency('threads') will add linkage
   # to pthread for MinGW, so leave the dependency null_dep for Windows. For Windows linking to
-  # kernel32 is enough for c11/threads.h and it's already linked by meson by default
+  # kernel32 is enough for c11/threads.h and it's already linked by meson by default.
+  # Vali has no pthreads either. Its C library provides c11/threads.h directly.
   dep_thread = null_dep
 else
   dep_thread = dependency('threads')
@@ -1869,6 +1884,9 @@ if host_machine.system() == 'windows'
   if not dep_regex.found()
     dep_regex = declare_dependency(compile_args : ['-DNO_REGEX'])
   endif
+elif host_machine.system() == 'vali'
+  # Vali has no regex.h. xmlconfig then skips its regular expression matches.
+  dep_regex = declare_dependency(compile_args : ['-DNO_REGEX'])
 else
   dep_regex = null_dep
 endif

@@ -32,7 +32,8 @@ if with_dri
   files_libdri += files('drisw.c')
 endif
 
-if with_dri2
+if with_dri2 or with_dri_vali
+  # On Vali, dri2.c creates the V3D screen through the Vali pipe loader.
   files_libdri += files('dri2.c')
 endif
 
