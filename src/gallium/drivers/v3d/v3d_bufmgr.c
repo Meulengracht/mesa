@@ -22,11 +22,7 @@
  */
 
 #include <errno.h>
-#include <err.h>
-#include <sys/mman.h>
 #include <fcntl.h>
-#include <xf86drm.h>
-#include <xf86drmMode.h>
 
 #include "util/perf/cpu_trace.h"
 #include "util/u_hash_table.h"
@@ -70,7 +66,7 @@ v3d_bo_dump_stats(struct v3d_screen *screen)
                 mesa_logd("  newest cache time: %ld", (long)last->free_time);
 
                 struct timespec time;
-                clock_gettime(CLOCK_MONOTONIC, &time);
+                timespec_get(&time, TIME_MONOTONIC);
                 mesa_logd("  now:               %jd", (intmax_t)time.tv_sec);
         }
 }
@@ -184,7 +180,7 @@ v3d_bo_last_unreference(struct v3d_bo *bo)
         struct v3d_screen *screen = bo->screen;
 
         struct timespec time;
-        clock_gettime(CLOCK_MONOTONIC, &time);
+        timespec_get(&time, TIME_MONOTONIC);
         mtx_lock(&screen->bo_cache.lock);
         v3d_bo_last_unreference_locked_timed(bo, time.tv_sec);
         mtx_unlock(&screen->bo_cache.lock);
@@ -203,7 +199,7 @@ v3d_bo_free(struct v3d_bo *bo)
                 } else
 #endif
                 {
-                        munmap(bo->map, bo->size);
+                        v3d_device_munmap(bo->map, bo->size);
                         VG(VALGRIND_FREELIKE_BLOCK(bo->map, 0));
                 }
         }
@@ -399,7 +395,7 @@ v3d_bo_open_dmabuf(struct v3d_screen *screen, int fd)
 
         mtx_lock(&screen->bo_handles_mutex);
 
-        int ret = drmPrimeFDToHandle(screen->fd, fd, &handle);
+        int ret = v3d_shared_buffer_import(screen->fd, fd, &handle);
         int size;
         if (ret) {
                 mesa_loge("Failed to get v3d handle for dmabuf %d", fd);
@@ -422,8 +418,7 @@ int
 v3d_bo_get_dmabuf(struct v3d_bo *bo)
 {
         int fd;
-        int ret = drmPrimeHandleToFD(bo->screen->fd, bo->handle,
-                                     DRM_CLOEXEC | DRM_RDWR, &fd);
+        int ret = v3d_shared_buffer_export(bo->screen->fd, bo->handle, &fd);
         if (ret != 0) {
                 mesa_loge("Failed to export gem bo %d to dmabuf", bo->handle);
                 return -1;
@@ -496,14 +491,38 @@ v3d_bo_wait(struct v3d_bo *bo, uint64_t timeout_ns, const char *reason)
         return true;
 }
 
+/* Tells the device that the CPU is about to read or write the BO through its
+ * mapping. On Vali, when the graphics service does not set feature bit 3 of
+ * its device description, this waits for every job that used the BO, because
+ * a CPU write while a job uses the BO can be lost there. With the bit, and on
+ * DRM, it does nothing.
+ */
+static void
+v3d_bo_begin_cpu_access(struct v3d_bo *bo)
+{
+        int ret = v3d_device_begin_cpu_access(bo->screen->fd, bo->handle);
+        if (ret != 0) {
+                mesa_loge("CPU access to bo %d failed: %s", bo->handle,
+                          strerror(errno));
+                abort();
+        }
+}
+
+/* Returns the CPU mapping of the BO. A caller does not keep the pointer
+ * across the submit of a job that uses the BO. It calls this function again
+ * after the submit, so that v3d_bo_begin_cpu_access runs before the next CPU
+ * access.
+ */
 void *
 v3d_bo_map_unsynchronized(struct v3d_bo *bo)
 {
         uint64_t offset;
         int ret;
 
-        if (bo->map)
+        if (bo->map) {
+                v3d_bo_begin_cpu_access(bo);
                 return bo->map;
+        }
 
         struct drm_v3d_mmap_bo map;
         memset(&map, 0, sizeof(map));
@@ -515,15 +534,15 @@ v3d_bo_map_unsynchronized(struct v3d_bo *bo)
                 abort();
         }
 
-        bo->map = mmap(NULL, bo->size, PROT_READ | PROT_WRITE, MAP_SHARED,
-                       bo->screen->fd, offset);
-        if (bo->map == MAP_FAILED) {
+        bo->map = v3d_device_mmap(bo->screen->fd, offset, bo->size);
+        if (bo->map == NULL) {
                 mesa_loge("mmap of bo %d (offset 0x%016llx, size %d) failed",
                           bo->handle, (long long)offset, bo->size);
                 abort();
         }
         VG(VALGRIND_MALLOCLIKE_BLOCK(bo->map, bo->size, 0, false));
 
+        v3d_bo_begin_cpu_access(bo);
         return bo->map;
 }
 

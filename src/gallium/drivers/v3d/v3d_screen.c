@@ -24,6 +24,7 @@
 
 #include "common/v3d_device_info.h"
 #include "common/v3d_limits.h"
+#include "util/detect_os.h"
 #include "util/os_misc.h"
 #include "pipe/p_defines.h"
 #include "pipe/p_screen.h"
@@ -39,7 +40,6 @@
 #include "util/ralloc.h"
 #include "util/xmlconfig.h"
 
-#include <xf86drm.h>
 #include "v3d_screen.h"
 #include "v3d_context.h"
 #include "v3d_resource.h"
@@ -96,7 +96,7 @@ v3d_screen_destroy(struct pipe_screen *pscreen)
 
         u_transfer_helper_destroy(pscreen->transfer_helper);
 
-        close(screen->fd);
+        v3d_device_close(screen->fd);
         ralloc_free(pscreen);
 }
 
@@ -365,7 +365,12 @@ v3d_init_screen_caps(struct v3d_screen *screen)
 
         caps->image_store_formatted = false;
 
-        caps->native_fence_fd = true;
+        /* Vali: the sync files of the device layer are not file handles,
+         * while the EGL and DRI code would dup, merge and close a native
+         * fence as a file handle (util/libsync.h). Native fences stay off
+         * until they have a Vali path.
+         */
+        caps->native_fence_fd = !DETECT_OS_VALI;
 
         caps->clip_planes = 0;
         caps->depth_clip_disable = screen->devinfo.ver >= 71;
@@ -880,7 +885,7 @@ v3d_screen_create(int fd, const struct pipe_screen_config *config,
         return pscreen;
 
 fail:
-        close(fd);
+        v3d_device_close(fd);
         ralloc_free(pscreen);
         return NULL;
 }

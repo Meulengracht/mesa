@@ -26,8 +26,6 @@
  * Functions for submitting V3D render jobs to the kernel.
  */
 
-#include <xf86drm.h>
-#include <libsync.h>
 #include "v3d_context.h"
 /* The OQ/semaphore packets are the same across V3D versions. */
 #define V3D_VERSION 42
@@ -37,6 +35,7 @@
 #include "util/perf/cpu_trace.h"
 #include "util/ralloc.h"
 #include "util/set.h"
+#include "util/u_upload_mgr.h"
 #include "broadcom/clif/clif_dump.h"
 
 void
@@ -654,13 +653,13 @@ v3d_job_submit(struct v3d_context *v3d, struct v3d_job *job)
 
         if (v3d->in_fence_fd >= 0) {
                 /* pipe_caps.native_fence */
-                if (drmSyncobjImportSyncFile(v3d->fd, v3d->in_syncobj,
-                                             v3d->in_fence_fd)) {
+                if (v3d_syncobj_import_sync_file(v3d->fd, v3d->in_syncobj,
+                                                v3d->in_fence_fd)) {
                    mesa_loge("Failed to import native fence.");
                 } else {
                    job->submit.in_sync_bcl = v3d->in_syncobj;
                 }
-                close(v3d->in_fence_fd);
+                v3d_sync_file_close(v3d->in_fence_fd);
                 v3d->in_fence_fd = -1;
         } else {
                 /* While the RCL will implicitly depend on the last RCL to have
@@ -706,6 +705,16 @@ v3d_job_submit(struct v3d_context *v3d, struct v3d_job *job)
                 job->submit.qts = job->tile_state->offset;
         }
 
+#if DETECT_OS_VALI
+        /* The upload managers keep their buffer mapped between uploads, and
+         * this job may use those buffers. On Vali the CPU must not write a
+         * buffer while a job uses it, so the next upload maps again through
+         * v3d_bo_map_unsynchronized, which waits for the job.
+         */
+        u_upload_unmap(v3d->uploader);
+        u_upload_unmap(v3d->state_uploader);
+#endif
+
         v3d_clif_dump(v3d, job);
 
         if (!V3D_DBG(NORAST)) {
@@ -718,8 +727,8 @@ v3d_job_submit(struct v3d_context *v3d, struct v3d_job *job)
                         if (v3d->active_perfmon)
                                 v3d->active_perfmon->job_submitted = true;
                         if (V3D_DBG(SYNC)) {
-                                drmSyncobjWait(v3d->fd, &v3d->out_sync, 1, INT64_MAX,
-                                               DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL, NULL);
+                                v3d_syncobj_wait(v3d->fd, &v3d->out_sync, 1, INT64_MAX,
+                                                 DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL, NULL);
                         }
                 }
 

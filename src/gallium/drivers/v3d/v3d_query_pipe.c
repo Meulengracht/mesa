@@ -56,9 +56,9 @@ v3d_destroy_query_pipe(struct v3d_context *v3d, struct v3d_query *query)
         struct v3d_query_pipe *pquery = (struct v3d_query_pipe *)query;
 
         if (pquery->sync[0])
-               drmSyncobjDestroy(v3d->fd, pquery->sync[0]);
+               v3d_syncobj_destroy(v3d->fd, pquery->sync[0]);
         if (pquery->sync[1])
-               drmSyncobjDestroy(v3d->fd, pquery->sync[1]);
+               v3d_syncobj_destroy(v3d->fd, pquery->sync[1]);
         v3d_bo_unreference(&pquery->bo);
         free(pquery);
 }
@@ -210,12 +210,12 @@ v3d_get_query_result_pipe(struct v3d_context *v3d, struct v3d_query *query,
 
                         assert((pquery->type != PIPE_QUERY_TIMESTAMP &&
                                pquery->type != PIPE_QUERY_TIME_ELAPSED) ||
-                               drmSyncobjWait(v3d->fd, &pquery->sync[0], 1, 0,
-                                              0, NULL) != -ETIME);
+                               v3d_syncobj_wait(v3d->fd, &pquery->sync[0], 1, 0,
+                                                0, NULL) != -ETIME);
 
                         assert(pquery->type != PIPE_QUERY_TIME_ELAPSED ||
-                                drmSyncobjWait(v3d->fd, &pquery->sync[1], 1,
-                                               0, 0, NULL) != -ETIME);
+                                v3d_syncobj_wait(v3d->fd, &pquery->sync[1], 1,
+                                                 0, 0, NULL) != -ETIME);
                 } else {
                         if (!v3d_bo_wait(pquery->bo, 0, "query"))
                                 return false;
@@ -296,9 +296,9 @@ v3d_create_query_pipe(struct v3d_context *v3d, unsigned query_type, unsigned ind
                 uint32_t *map = v3d_bo_map(pquery->bo);
                 *map = 0;
 
-                drmSyncobjCreate(v3d->fd, 0, &pquery->sync[0]);
+                v3d_syncobj_create(v3d->fd, 0, &pquery->sync[0]);
                 if (pquery->type == PIPE_QUERY_TIME_ELAPSED)
-                        drmSyncobjCreate(v3d->fd, 0, &pquery->sync[1]);
+                        v3d_syncobj_create(v3d->fd, 0, &pquery->sync[1]);
                 break;
         default:
                 break;

@@ -132,7 +132,7 @@ v3d_end_query_perfcnt(struct v3d_context *v3d, struct v3d_query *query)
          */
         if (v3d->active_perfmon->job_submitted) {
                 int fd = -1;
-                drmSyncobjExportSyncFile(v3d->fd, v3d->out_sync, &fd);
+                v3d_syncobj_export_sync_file(v3d->fd, v3d->out_sync, &fd);
                 if (fd == -1) {
                         mesa_loge("Export failed");
                         v3d->active_perfmon->last_job_fence = NULL;

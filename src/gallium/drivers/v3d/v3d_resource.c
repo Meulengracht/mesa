@@ -23,6 +23,7 @@
  */
 
 #include "pipe/p_defines.h"
+#include "util/detect_os.h"
 #include "util/u_memory.h"
 #include "util/format/u_format.h"
 #include "util/perf/cpu_trace.h"
@@ -135,8 +136,13 @@ v3d_resource_transfer_unmap(struct pipe_context *pctx,
                 struct v3d_resource_slice *slice = &rsc->slices[ptrans->level];
 
                 if (ptrans->usage & PIPE_MAP_WRITE) {
+                        /* Get the mapping again. A job that uses the BO may
+                         * have been submitted since the map.
+                         */
+                        void *base = v3d_bo_map_unsynchronized(rsc->bo);
+
                         for (int z = 0; z < ptrans->box.depth; z++) {
-                                void *dst = rsc->bo->map +
+                                void *dst = base +
                                         v3d_layer_offset(&rsc->base,
                                                          ptrans->level,
                                                          ptrans->box.z + z);
@@ -417,11 +423,20 @@ static void
 v3d_resource_destroy(struct pipe_screen *pscreen,
                      struct pipe_resource *prsc)
 {
-        struct v3d_screen *screen = v3d_screen(pscreen);
         struct v3d_resource *rsc = v3d_resource(prsc);
+
+#if DETECT_OS_VALI
+        /* Vali has no renderonly display device. screen->ro is always NULL
+         * there, so no resource has a scanout. renderonly.c needs libdrm and
+         * is not built for Vali.
+         */
+        (void)pscreen;
+#else
+        struct v3d_screen *screen = v3d_screen(pscreen);
 
         if (rsc->scanout)
                 renderonly_scanout_destroy(rsc->scanout, screen->ro);
+#endif
 
         v3d_bo_unreference(&rsc->bo);
         free(rsc);
@@ -999,6 +1014,8 @@ v3d_resource_from_handle(struct pipe_screen *pscreen,
                  }
         }
 
+        /* Vali has no renderonly display device, see v3d_resource_destroy. */
+#if !DETECT_OS_VALI
         if (screen->ro) {
                 /* Make sure that renderonly has a handle to our buffer in the
                  * display's fd, so that a later renderonly_get_handle()
@@ -1009,6 +1026,7 @@ v3d_resource_from_handle(struct pipe_screen *pscreen,
                                                                   screen->ro,
                                                                   NULL);
         }
+#endif
 
         if (rsc->tiled && whandle->stride != slice->stride) {
                 static bool warned = false;

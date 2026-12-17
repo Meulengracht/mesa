@@ -33,8 +33,6 @@
  * the same BOs), so we can just use the seqno of the last rendering we'd
  * fired off as our fence marker.
  */
-#include <fcntl.h>
-#include <libsync.h>
 
 #include "util/perf/cpu_trace.h"
 #include "util/u_inlines.h"
@@ -59,7 +57,7 @@ v3d_fence_reference(struct pipe_screen *pscreen,
 
         if (pipe_reference(old ? &old->reference : NULL,
                            f ? &f->reference : NULL)) {
-                close(old->fd);
+                v3d_sync_file_close(old->fd);
                 free(old);
         }
         *p = f;
@@ -86,13 +84,13 @@ v3d_fence_wait(struct v3d_screen *screen,
 
         MESA_TRACE_FUNC();
 
-        ret = drmSyncobjCreate(screen->fd, 0, &syncobj);
+        ret = v3d_syncobj_create(screen->fd, 0, &syncobj);
         if (ret) {
                 mesa_loge("Failed to create syncobj to wait on: %d", ret);
                 return false;
         }
 
-        ret = drmSyncobjImportSyncFile(screen->fd, syncobj, fence->fd);
+        ret = v3d_syncobj_import_sync_file(screen->fd, syncobj, fence->fd);
         if (ret) {
                 mesa_loge("Failed to import fence to syncobj: %d", ret);
                 return false;
@@ -102,9 +100,9 @@ v3d_fence_wait(struct v3d_screen *screen,
         if (abs_timeout == OS_TIMEOUT_INFINITE)
                 abs_timeout = INT64_MAX;
 
-        ret = drmSyncobjWait(screen->fd, &syncobj, 1, abs_timeout, 0, NULL);
+        ret = v3d_syncobj_wait(screen->fd, &syncobj, 1, abs_timeout, 0, NULL);
 
-        drmSyncobjDestroy(screen->fd, syncobj);
+        v3d_syncobj_destroy(screen->fd, syncobj);
 
         return ret >= 0;
 }
@@ -142,7 +140,7 @@ v3d_fence_create_fd(struct pipe_context *pctx, struct pipe_fence_handle **pf,
         struct v3d_fence **fence = (struct v3d_fence **)pf;
 
         assert(type == PIPE_FD_TYPE_NATIVE_SYNC);
-        *fence = v3d_fence_create(v3d, fcntl(fd, F_DUPFD_CLOEXEC, 3));
+        *fence = v3d_fence_create(v3d, v3d_sync_file_dup(fd));
 }
 
 static void
@@ -156,7 +154,7 @@ v3d_fence_server_sync(struct pipe_context *pctx,
 
         MESA_TRACE_FUNC();
 
-        sync_accumulate("v3d", &v3d->in_fence_fd, fence->fd);
+        v3d_sync_file_merge("v3d", &v3d->in_fence_fd, fence->fd);
 }
 
 static int
@@ -166,7 +164,7 @@ v3d_fence_get_fd(struct pipe_screen *screen, struct pipe_fence_handle *pfence)
 
         MESA_TRACE_FUNC();
 
-        return fcntl(fence->fd, F_DUPFD_CLOEXEC, 3);
+        return v3d_sync_file_dup(fence->fd);
 }
 
 int
@@ -179,16 +177,16 @@ v3d_fence_context_init(struct v3d_context *v3d)
         /* Since we initialize the in_fence_fd to -1 (no wait necessary),
          * we also need to initialize our in_syncobj as signaled.
          */
-        return drmSyncobjCreate(v3d->fd, DRM_SYNCOBJ_CREATE_SIGNALED,
-                                &v3d->in_syncobj);
+        return v3d_syncobj_create(v3d->fd, DRM_SYNCOBJ_CREATE_SIGNALED,
+                                  &v3d->in_syncobj);
 }
 
 void
 v3d_fence_context_finish(struct v3d_context *v3d)
 {
-        drmSyncobjDestroy(v3d->fd, v3d->in_syncobj);
+        v3d_syncobj_destroy(v3d->fd, v3d->in_syncobj);
         if (v3d->in_fence_fd >= 0) {
-                close(v3d->in_fence_fd);
+                v3d_sync_file_close(v3d->in_fence_fd);
                 v3d->in_fence_fd = -1;
         }
 }

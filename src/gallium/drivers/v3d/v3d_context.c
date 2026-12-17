@@ -21,8 +21,6 @@
  * IN THE SOFTWARE.
  */
 
-#include <xf86drm.h>
-#include <err.h>
 
 #include "pipe/p_defines.h"
 #include "util/hash_table.h"
@@ -67,7 +65,7 @@ v3d_pipe_flush(struct pipe_context *pctx, struct pipe_fence_handle **fence,
                  * we get. (HandleToFD/FDToHandle just gives you another syncobj
                  * ID for the same syncobj).
                  */
-                drmSyncobjExportSyncFile(v3d->fd, v3d->out_sync, &fd);
+                v3d_syncobj_export_sync_file(v3d->fd, v3d->out_sync, &fd);
                 if (fd == -1) {
                         mesa_loge("Export failed");
                         *fence = NULL;
@@ -309,8 +307,8 @@ v3d_context_destroy(struct pipe_context *pctx)
         v3d_flush(pctx);
 
         /* Make sure all jobs are done before destroying the context */
-        drmSyncobjWait(v3d->fd, &v3d->out_sync, 1, INT64_MAX,
-                       DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL, NULL);
+        v3d_syncobj_wait(v3d->fd, &v3d->out_sync, 1, INT64_MAX,
+                         DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL, NULL);
 
         util_dynarray_foreach(&v3d->global_buffers, struct pipe_resource *, res) {
                 pipe_resource_reference(res, NULL);
@@ -444,8 +442,8 @@ v3d_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
 
         v3d->screen = screen;
 
-        int ret = drmSyncobjCreate(screen->fd, DRM_SYNCOBJ_CREATE_SIGNALED,
-                                   &v3d->out_sync);
+        int ret = v3d_syncobj_create(screen->fd, DRM_SYNCOBJ_CREATE_SIGNALED,
+                                     &v3d->out_sync);
         if (ret) {
                 ralloc_free(v3d);
                 return NULL;
