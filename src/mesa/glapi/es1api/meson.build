@@ -13,6 +13,8 @@ es1_glapi_mapi_tmp_h = custom_target(
 _es1_c_args = []
 if with_platform_windows
   _es1_c_args += ['-D_GDI32_']
+elif host_machine.system() == 'vali'
+  _es1_c_args += ['-D_GLAPI_DISPATCH_BY_CALL']
 endif
 
 gles1_def = custom_target(

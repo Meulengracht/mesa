@@ -33,7 +33,7 @@ if with_ld_dynamic_list
   gallium_dri_link_depends += files('../dri.dyn')
 endif
 
-if get_option('unversion-libgallium') or with_platform_android
+if get_option('unversion-libgallium') or with_platform_android or host_machine.system() == 'vali'
   libgallium_name = 'gallium_dri'
 else
   libgallium_name = 'gallium-@0@'.format(meson.project_version())
@@ -63,12 +63,36 @@ libgallium_dri_kwargs = {
 }
 
 if host_machine.system() == 'vali'
-  # Meson cannot link Vali DLLs yet. On Vali the gallium target is a static
-  # library. A program links it together with EGL and GLESv2, and Meson passes
-  # the libraries it depends on to that link.
-  libgallium_dri = static_library(
+  # Generate the COFF export list from dri.sym and the defined symbols of
+  # libdri and libglapi. Cross-DLL TLS variables are excluded because Vali DLLs
+  # import _mesa_glapi_get_dispatch() and _mesa_glapi_get_context() instead.
+  gallium_def = custom_target(
+    'gallium.def',
+    input : [dri_sym, libdri, libglapi],
+    output : 'gallium.def',
+    command : [
+      prog_python,
+      files('gen_gallium_def.py'),
+      '--sym', '@INPUT0@',
+      '--output', '@OUTPUT@',
+      '--compiler', cc.cmd_array()[0],
+      '--cpu-family', host_machine.cpu_family(),
+      '--extra', '_mesa_glapi_get_dispatch',
+      '--extra', '_mesa_glapi_get_context',
+      '--exclude', '_mesa_glapi_tls_*',
+      '--require', '_mesa_glapi_get_dispatch',
+      '--require', '_mesa_glapi_get_context',
+      '--require', 'driCreateNewScreen3',
+      '@INPUT1@',
+      '@INPUT2@',
+    ],
+  )
+  libgallium_dri = shared_library(
     libgallium_name,
     files('dri_target.c'),
+    vs_module_defs : gallium_def,
+    install : true,
+    name_suffix : libname_suffix,
     kwargs : libgallium_dri_kwargs,
   )
 else

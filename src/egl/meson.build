@@ -200,6 +200,12 @@ egl_def = custom_target(
   command : gen_vs_module_defs_normal_command,
 )
 
+if host_machine.system() == 'vali'
+  # Vali DLLs cannot import another DLL's TLS variables, so EGL fetches the
+  # current dispatch table through _mesa_glapi_get_dispatch() in gallium_dri.
+  c_args_for_egl += '-D_GLAPI_DISPATCH_BY_CALL'
+endif
+
 if egl_native_platform != ''
   c_args_for_egl += '-D_EGL_NATIVE_PLATFORM=_EGL_PLATFORM_@0@'.format(egl_native_platform.to_upper())
 endif
@@ -217,11 +223,12 @@ libegl_kwargs = {
 }
 
 if host_machine.system() == 'vali'
-  # Meson cannot link Vali DLLs yet. On Vali EGL is a static library, linked
-  # into the program together with GLESv2 and the gallium target.
-  libegl = static_library(
+  libegl = shared_library(
     egl_lib_name,
     files_egl,
+    install : true,
+    name_prefix : '',
+    vs_module_defs : egl_def,
     kwargs : libegl_kwargs,
   )
 else

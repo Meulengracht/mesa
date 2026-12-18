@@ -13,6 +13,10 @@ es2_glapi_mapi_tmp_h = custom_target(
 _es2_c_args = []
 if with_platform_windows
   _es2_c_args += ['-D_GDI32_']
+elif host_machine.system() == 'vali'
+  # Vali DLLs cannot import another DLL's TLS variables, so GLESv2 dispatches
+  # through _mesa_glapi_get_dispatch() in gallium_dri.
+  _es2_c_args += ['-D_GLAPI_DISPATCH_BY_CALL']
 endif
 
 gles2_def = custom_target(
@@ -36,11 +40,12 @@ libgles2_kwargs = {
 }
 
 if host_machine.system() == 'vali'
-  # Meson cannot link Vali DLLs yet. On Vali GLESv2 is a static library,
-  # linked into the program together with EGL and the gallium target.
-  libgles2 = static_library(
+  libgles2 = shared_library(
     'GLESv2' + get_option('gles-lib-suffix'),
     ['libgles2_public.c', es2_glapi_mapi_tmp_h],
+    vs_module_defs : gles2_def,
+    name_prefix : '',
+    install : true,
     kwargs : libgles2_kwargs,
   )
 else

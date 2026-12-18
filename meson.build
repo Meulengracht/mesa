@@ -23,7 +23,7 @@ if host_machine.system() == 'darwin'
   add_languages('objc', native : false)
   libname_prefix = 'lib'
   libname_suffix = 'dylib'
-elif host_machine.system() == 'windows'
+elif ['windows', 'vali'].contains(host_machine.system())
   libname_prefix = ''
   libname_suffix = 'dll'
 else
@@ -1876,8 +1876,13 @@ if host_machine.system() == 'windows'
   pre_args += '-DWIN32_LEAN_AND_MEAN' # http://msdn2.microsoft.com/en-us/library/6dwk3a1z.aspx
 endif
 # this only exists on linux so either this is linux and it will be found, or
-# it's not linux and wont
-dep_m = cc.find_library('m', required : false)
+# it's not linux and wont. Vali links m.dll.lib automatically in the compiler
+# driver, and -lm expands to m.lib which does not exist in the SDK.
+if host_machine.system() == 'vali'
+  dep_m = null_dep
+else
+  dep_m = cc.find_library('m', required : false)
+endif
 
 if host_machine.system() == 'windows'
   dep_regex = meson.get_compiler('c').find_library('regex', required : false)
